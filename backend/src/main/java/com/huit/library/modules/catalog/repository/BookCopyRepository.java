@@ -86,4 +86,15 @@ public interface BookCopyRepository extends JpaRepository<BookCopyEntity, String
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<BookCopyEntity> findFirstByBookIdAndStatusOrderByBarcodeAsc(
             Long bookId, String status);
+
+    @Query(
+            """
+            select copy.bookId,
+                   count(copy),
+                   sum(case when copy.status = 'AVAILABLE' then 1L else 0L end)
+            from BookCopyEntity copy
+            where copy.bookId in :bookIds
+            group by copy.bookId
+            """)
+    List<Object[]> countCopyAvailabilityByBookIds(@Param("bookIds") Collection<Long> bookIds);
 }

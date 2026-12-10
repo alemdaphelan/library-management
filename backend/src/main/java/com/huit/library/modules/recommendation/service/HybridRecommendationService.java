@@ -233,11 +233,11 @@ public class HybridRecommendationService {
                                         Math::max));
         double[] weights = normalizedWeights();
 
-        List<RecommendationItemDTO> items =
+        List<ScoredCandidate> topCandidates =
                 candidates.stream()
                         .map(
                                 book ->
-                                        scoredItem(
+                                        scoreCandidate(
                                                 book,
                                                 contentScores.getOrDefault(book.getBookId(), 0.0),
                                                 departmentScores.getOrDefault(
@@ -245,14 +245,25 @@ public class HybridRecommendationService {
                                                 popularityScores.getOrDefault(
                                                         book.getBookId(), 0.0),
                                                 borrowCounts.getOrDefault(book.getBookId(), 0L),
-                                                weights,
+                                                weights))
+                        .sorted(
+                                Comparator.comparingDouble(ScoredCandidate::score)
+                                        .reversed()
+                                        .thenComparing(candidate -> candidate.book().getBookId()))
+                        .limit(limit)
+                        .toList();
+        Map<Long, CopyCounts> copyCountsByBookId = loadCopyCounts(topCandidates);
+        List<RecommendationItemDTO> items =
+                topCandidates.stream()
+                        .map(
+                                candidate ->
+                                        toItem(
+                                                candidate,
+                                                copyCountsByBookId.getOrDefault(
+                                                        candidate.book().getBookId(),
+                                                        new CopyCounts(0L, 0L)),
                                                 user.getDepartment(),
                                                 profileBooks.isEmpty()))
-                        .sorted(
-                                Comparator.comparingDouble(RecommendationItemDTO::score)
-                                        .reversed()
-                                        .thenComparing(RecommendationItemDTO::bookId))
-                        .limit(limit)
                         .toList();
 
         boolean coldStart = profileBooks.isEmpty();
@@ -286,32 +297,63 @@ public class HybridRecommendationService {
         }
     }
 
-    private RecommendationItemDTO scoredItem(
+    private ScoredCandidate scoreCandidate(
             BookEntity book,
             double contentScore,
             double departmentScore,
             double popularityScore,
             long borrowCount,
-            double[] weights,
-            String department,
-            boolean coldStart) {
+            double[] weights) {
         double contentContribution = weights[0] * contentScore;
         double departmentContribution = weights[1] * departmentScore;
         double popularityContribution = weights[2] * popularityScore;
         double hybridScore = contentContribution + departmentContribution + popularityContribution;
+        return new ScoredCandidate(
+                book,
+                round(hybridScore),
+                contentScore,
+                departmentScore,
+                popularityScore,
+                contentContribution,
+                departmentContribution,
+                popularityContribution,
+                borrowCount);
+    }
+
+    private Map<Long, CopyCounts> loadCopyCounts(List<ScoredCandidate> topCandidates) {
+        List<Long> bookIds =
+                topCandidates.stream().map(candidate -> candidate.book().getBookId()).toList();
+        if (bookIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<Long, CopyCounts> countsByBookId = new LinkedHashMap<>();
+        for (Object[] row : bookCopyRepository.countCopyAvailabilityByBookIds(bookIds)) {
+            if (row == null || row.length < 3 || !(row[0] instanceof Number bookIdNumber)) {
+                continue;
+            }
+            long totalCopies = row[1] instanceof Number total ? total.longValue() : 0L;
+            long availableCopies = row[2] instanceof Number available ? available.longValue() : 0L;
+            countsByBookId.put(
+                    bookIdNumber.longValue(), new CopyCounts(totalCopies, availableCopies));
+        }
+        return countsByBookId;
+    }
+
+    private RecommendationItemDTO toItem(
+            ScoredCandidate candidate, CopyCounts copyCounts, String department, boolean coldStart) {
+        BookEntity book = candidate.book();
         String reason =
                 reason(
-                        contentContribution,
-                        departmentContribution,
-                        popularityContribution,
+                        candidate.contentContribution(),
+                        candidate.departmentContribution(),
+                        candidate.popularityContribution(),
                         department,
                         coldStart);
         String categoryName = book.getCategory() == null ? null : book.getCategory().getName();
         String imageUrl =
                 firstNonBlank(book.getImageUrlM(), book.getImageUrlL(), book.getImageUrlS());
-        long copies = bookCopyRepository.findByBookId(book.getBookId()).size();
-        long availableCopies =
-                bookCopyRepository.countByBookIdAndStatus(book.getBookId(), "AVAILABLE");
+        long copies = copyCounts.totalCopies();
+        long availableCopies = copyCounts.availableCopies();
         return new RecommendationItemDTO(
                 book.getBookId(),
                 book.getTitle(),
@@ -319,11 +361,11 @@ public class HybridRecommendationService {
                 book.getPublisher(),
                 categoryName,
                 imageUrl,
-                round(hybridScore),
-                round(contentScore),
-                round(departmentScore),
-                round(popularityScore),
-                borrowCount,
+                candidate.score(),
+                round(candidate.contentScore()),
+                round(candidate.departmentScore()),
+                round(candidate.popularityScore()),
+                candidate.borrowCount(),
                 reason,
                 availableCopies,
                 copies,
@@ -467,4 +509,17 @@ public class HybridRecommendationService {
     private double round(double value) {
         return Math.round(value * 1_000_000.0) / 1_000_000.0;
     }
+
+    private record ScoredCandidate(
+            BookEntity book,
+            double score,
+            double contentScore,
+            double departmentScore,
+            double popularityScore,
+            double contentContribution,
+            double departmentContribution,
+            double popularityContribution,
+            long borrowCount) {}
+
+    private record CopyCounts(long totalCopies, long availableCopies) {}
 }

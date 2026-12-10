@@ -27,7 +27,10 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -103,6 +106,61 @@ class HybridRecommendationServiceTest {
         assertThat(response.items()).noneMatch(item -> item.bookId().equals(1L));
         assertThat(response.items().get(0).bookId()).isEqualTo(2L);
         assertThat(response.items().get(0).contentScore()).isPositive();
+    }
+
+    @Test
+    void loadsCopyAvailabilityOnceForTopLimitOnly() {
+        Fixture fixture = new Fixture();
+        UUID userId = UUID.randomUUID();
+        UserEntity user = user(userId, "Công nghệ thông tin");
+        RecommendationSubjectEntity itSubject = subject(10L, "IT_DATA_AI", "Công nghệ thông tin");
+        BookEntity topBook1 = book(11L, "Kiến trúc hệ thống phân tán", "Công nghệ thông tin");
+        BookEntity topBook2 = book(12L, "Cơ sở dữ liệu nâng cao", "Công nghệ thông tin");
+        BookEntity extraBook3 = book(13L, "Văn học dân gian", "Văn học");
+        BookEntity extraBook4 = book(14L, "Lịch sử mỹ thuật", "Lịch sử");
+
+        DepartmentSubjectAffinityEntity affinity = new DepartmentSubjectAffinityEntity();
+        affinity.setSubject(itSubject);
+        affinity.setWeight(BigDecimal.ONE);
+        BookSubjectAssignmentEntity assign1 = assignment(topBook1, itSubject, "1.000");
+        BookSubjectAssignmentEntity assign2 = assignment(topBook2, itSubject, "0.800");
+
+        when(fixture.userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(fixture.loanRepository.findUserBookInteractions(any(), any(Pageable.class)))
+                .thenReturn(List.of());
+        when(fixture.cacheService.get(any(), anyInt(), any())).thenReturn(Optional.empty());
+        when(fixture.departmentRepository.findByDepartmentKeyAndActiveTrueOrderByWeightDesc(
+                        "cong nghe thong tin"))
+                .thenReturn(List.of(affinity));
+        when(fixture.subjectRepository.findCandidateBooksBySubjects(any(), any(Pageable.class)))
+                .thenReturn(List.of(topBook1, topBook2));
+        when(fixture.bookRepository.findRecommendationFallback(any(Pageable.class)))
+                .thenReturn(List.of(extraBook3, extraBook4));
+        when(fixture.subjectRepository.findByBook_BookIdIn(any()))
+                .thenReturn(List.of(assign1, assign2));
+        when(fixture.bookCopyRepository.countCopyAvailabilityByBookIds(any()))
+                .thenReturn(List.of(new Object[] {11L, 3L, 2L}, new Object[] {12L, 1L, 0L}));
+
+        RecommendationResponseDTO response =
+                fixture.service.getPersonalizedRecommendations(userId, 2);
+
+        assertThat(response.items()).hasSize(2);
+        assertThat(response.items().get(0).bookId()).isEqualTo(11L);
+        assertThat(response.items().get(0).copies()).isEqualTo(3L);
+        assertThat(response.items().get(0).availableCopies()).isEqualTo(2L);
+        assertThat(response.items().get(0).status()).isEqualTo("available");
+        assertThat(response.items().get(1).bookId()).isEqualTo(12L);
+        assertThat(response.items().get(1).copies()).isEqualTo(1L);
+        assertThat(response.items().get(1).availableCopies()).isEqualTo(0L);
+        assertThat(response.items().get(1).status()).isEqualTo("out_of_stock");
+
+        @SuppressWarnings("unchecked")
+        org.mockito.ArgumentCaptor<java.util.Collection<Long>> captor =
+                org.mockito.ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(fixture.bookCopyRepository).countCopyAvailabilityByBookIds(captor.capture());
+        assertThat(captor.getValue()).containsExactly(11L, 12L);
+        verify(fixture.bookCopyRepository, never()).findByBookId(anyLong());
+        verify(fixture.bookCopyRepository, never()).countByBookIdAndStatus(anyLong(), anyString());
     }
 
     private static class Fixture {
