@@ -24,7 +24,7 @@ public class LibraryHoursService {
     public LibraryHoursService(
             HolidayCalendarRepository holidayRepository,
             @Value("${library.circulation.default-open-time:07:30}") String defaultOpenTime,
-            @Value("${library.circulation.default-close-time:17:00}") String defaultCloseTime) {
+            @Value("${library.circulation.default-close-time:20:30}") String defaultCloseTime) {
         this(holidayRepository, defaultOpenTime, defaultCloseTime, Clock.systemDefaultZone());
     }
 

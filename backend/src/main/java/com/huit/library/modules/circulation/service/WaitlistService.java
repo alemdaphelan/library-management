@@ -50,7 +50,7 @@ public class WaitlistService {
             ReservationNoShowService noShowService,
             LibraryPolicyService policyService,
             @Value("${library.circulation.default-open-time:07:30}") String defaultOpenTime,
-            @Value("${library.circulation.default-close-time:17:00}") String defaultCloseTime) {
+            @Value("${library.circulation.default-close-time:20:30}") String defaultCloseTime) {
         this.waitlistRepository = waitlistRepository;
         this.copyRepository = copyRepository;
         this.holidayRepository = holidayRepository;

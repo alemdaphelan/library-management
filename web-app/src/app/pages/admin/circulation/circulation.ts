@@ -380,7 +380,7 @@ export class Circulation implements OnInit, OnDestroy {
 
   private computeCounterOpen(now = new Date()): boolean {
     const minutes = now.getHours() * 60 + now.getMinutes();
-    return minutes >= 7 * 60 + 30 && minutes < 17 * 60;
+    return minutes >= 7 * 60 + 30 && minutes < 20 * 60 + 30;
   }
 
   statusLabel(status: string): string {

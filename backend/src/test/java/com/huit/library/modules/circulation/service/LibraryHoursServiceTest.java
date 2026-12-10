@@ -105,6 +105,19 @@ class LibraryHoursServiceTest {
                         });
     }
 
+    @Test
+    void counterClosesAt2030WhenConfiguredForEveningHours() {
+        LocalDate date = LocalDate.of(2026, 12, 10);
+        LibraryHoursService eveningService =
+                new LibraryHoursService(holidayRepository, "07:30", "20:30");
+        when(holidayRepository.findById(date.toString())).thenReturn(Optional.empty());
+
+        assertThat(eveningService.isCounterOpen(LocalDateTime.of(date, java.time.LocalTime.of(20, 29))))
+                .isTrue();
+        assertThat(eveningService.isCounterOpen(LocalDateTime.of(date, java.time.LocalTime.of(20, 30))))
+                .isFalse();
+    }
+
     private Clock fixedClock(String instantWithOffset) {
         return Clock.fixed(
                 OffsetDateTime.parse(instantWithOffset).toInstant(), ZoneId.of("Asia/Ho_Chi_Minh"));

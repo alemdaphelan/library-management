@@ -242,4 +242,14 @@ describe('Circulation counter', () => {
     expect(component.errorMessage).toContain('hết hạn');
     expect(service.checkout).not.toHaveBeenCalled();
   });
+
+  it('keeps the counter open from 07:30 until 20:30', () => {
+    const compute = (hour: number, minute: number) =>
+      (component as any).computeCounterOpen(new Date(2026, 11, 10, hour, minute, 0));
+
+    expect(compute(7, 29)).toBe(false);
+    expect(compute(7, 30)).toBe(true);
+    expect(compute(20, 29)).toBe(true);
+    expect(compute(20, 30)).toBe(false);
+  });
 });

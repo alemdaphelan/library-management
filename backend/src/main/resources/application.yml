@@ -71,7 +71,7 @@ library:
     academic-year-start-month: ${ACADEMIC_YEAR_START_MONTH:8}
     academic-year-start-day: ${ACADEMIC_YEAR_START_DAY:1}
     default-open-time: ${LIBRARY_DEFAULT_OPEN_TIME:07:30}
-    default-close-time: ${LIBRARY_DEFAULT_CLOSE_TIME:17:00}
+    default-close-time: ${LIBRARY_DEFAULT_CLOSE_TIME:20:30}
     scheduler-cron: "${CIRCULATION_SCHEDULER_CRON:0 */5 * * * *}"
   digital:
     storage-path: ${DIGITAL_STORAGE_PATH:./data/digital-assets}
