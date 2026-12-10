@@ -124,3 +124,11 @@ library:
       return-url: ${VNPAY_RETURN_URL:http://localhost:8080/api/v1/online-payments/vnpay-return}
       frontend-result-url: ${VNPAY_FRONTEND_RESULT_URL:http://localhost:4200/my-penalties}
       expire-minutes: ${VNPAY_EXPIRE_MINUTES:15}
+  mail:
+    from: ${MAIL_FROM:${SPRING_MAIL_USERNAME:${EMAIL_ADDRESS:}}}
+    sender-name: ${MAIL_SENDER_NAME:Thư viện HUIT}
+    brevo:
+      api-key: ${BREVO_API_KEY:}
+      api-url: ${BREVO_API_URL:https://api.brevo.com/v3/smtp/email}
+      connect-timeout-seconds: ${BREVO_CONNECT_TIMEOUT_SECONDS:5}
+      read-timeout-seconds: ${BREVO_READ_TIMEOUT_SECONDS:10}

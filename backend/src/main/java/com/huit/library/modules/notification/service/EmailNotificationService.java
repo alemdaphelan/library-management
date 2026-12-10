@@ -3,9 +3,8 @@ package com.huit.library.modules.notification.service;
 import com.huit.library.modules.auth.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.mail.SimpleMailMessage;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.transaction.event.TransactionPhase;
@@ -17,18 +16,27 @@ public class EmailNotificationService {
 
     private final NotificationPreferenceService preferenceService;
     private final UserRepository userRepository;
-    private final JavaMailSender mailSender;
-    private final String fromEmail;
+    private final EmailDeliveryService emailDeliveryService;
+
+    @Autowired
+    public EmailNotificationService(
+            NotificationPreferenceService preferenceService,
+            UserRepository userRepository,
+            EmailDeliveryService emailDeliveryService) {
+        this.preferenceService = preferenceService;
+        this.userRepository = userRepository;
+        this.emailDeliveryService = emailDeliveryService;
+    }
 
     public EmailNotificationService(
             NotificationPreferenceService preferenceService,
             UserRepository userRepository,
             JavaMailSender mailSender,
-            @Value("${spring.mail.username:}") String fromEmail) {
-        this.preferenceService = preferenceService;
-        this.userRepository = userRepository;
-        this.mailSender = mailSender;
-        this.fromEmail = fromEmail;
+            String fromEmail) {
+        this(
+                preferenceService,
+                userRepository,
+                EmailDeliveryService.smtpOnly(mailSender, fromEmail));
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -45,14 +53,8 @@ public class EmailNotificationService {
                                 return;
                             }
                             try {
-                                SimpleMailMessage message = new SimpleMailMessage();
-                                if (fromEmail != null && !fromEmail.isBlank()) {
-                                    message.setFrom(fromEmail);
-                                }
-                                message.setTo(user.getEmail());
-                                message.setSubject(titleFor(event.type()));
-                                message.setText(event.content());
-                                mailSender.send(message);
+                                emailDeliveryService.sendTextEmail(
+                                        user.getEmail(), titleFor(event.type()), event.content());
                             } catch (RuntimeException exception) {
                                 LOGGER.warn(
                                         "Could not send library email notification: {}",

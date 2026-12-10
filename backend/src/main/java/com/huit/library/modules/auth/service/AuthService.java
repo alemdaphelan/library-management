@@ -7,7 +7,7 @@ import com.huit.library.modules.auth.dto.LoginRequestDTO;
 import com.huit.library.modules.auth.entity.UserEntity;
 import com.huit.library.modules.auth.exception.OtpDeliveryException;
 import com.huit.library.modules.auth.repository.UserRepository;
-import org.springframework.mail.SimpleMailMessage;
+import com.huit.library.modules.notification.service.EmailDeliveryService;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -55,10 +55,8 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final com.huit.library.core.security.TokenService tokenService;
-    private final JavaMailSender mailSender;
     private final StringRedisTemplate redisTemplate;
-
-    private final String fromEmail;
+    private final EmailDeliveryService emailDeliveryService;
 
     @org.springframework.beans.factory.annotation.Autowired
     public AuthService(
@@ -67,18 +65,34 @@ public class AuthService {
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             com.huit.library.core.security.TokenService tokenService,
-            JavaMailSender mailSender,
             StringRedisTemplate redisTemplate,
-            @org.springframework.beans.factory.annotation.Value("${spring.mail.username:}")
-                    String fromEmail) {
+            EmailDeliveryService emailDeliveryService) {
         this.authenticationManager = authenticationManager;
         this.jwtUtils = jwtUtils;
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
-        this.mailSender = mailSender;
         this.redisTemplate = redisTemplate;
-        this.fromEmail = fromEmail;
+        this.emailDeliveryService = emailDeliveryService;
+    }
+
+    public AuthService(
+            AuthenticationManager authenticationManager,
+            JwtUtils jwtUtils,
+            UserRepository userRepository,
+            PasswordEncoder passwordEncoder,
+            com.huit.library.core.security.TokenService tokenService,
+            JavaMailSender mailSender,
+            StringRedisTemplate redisTemplate,
+            String fromEmail) {
+        this(
+                authenticationManager,
+                jwtUtils,
+                userRepository,
+                passwordEncoder,
+                tokenService,
+                redisTemplate,
+                EmailDeliveryService.smtpOnly(mailSender, fromEmail));
     }
 
     public JwtResponseDTO authenticateUser(LoginRequestDTO loginRequest) {
@@ -195,22 +209,8 @@ public class AuthService {
         }
 
         // Send email
-        SimpleMailMessage message = new SimpleMailMessage();
-        if (fromEmail != null && !fromEmail.isBlank()) {
-            message.setFrom(fromEmail);
-        }
-        message.setTo(
-                user.getEmail() != null && !user.getEmail().isEmpty() ? user.getEmail() : email);
-        message.setSubject("Mã xác nhận khôi phục mật khẩu – Thư viện HUIT");
-        message.setText(
-                "Xin chào "
-                        + user.getFullName()
-                        + ",\n\n"
-                        + "Mã xác nhận (OTP) của bạn là: "
-                        + otp
-                        + "\n"
-                        + "Mã này có hiệu lực trong 10 phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\n"
-                        + "Trân trọng,\nThư viện HUIT.");
+        String recipient =
+                user.getEmail() != null && !user.getEmail().isEmpty() ? user.getEmail() : email;
 
         try {
             // Sending before returning prevents the request from reporting success when the
@@ -218,7 +218,17 @@ public class AuthService {
             // in
             // integration tests and deployment logs instead of losing them in a detached
             // thread.
-            mailSender.send(message);
+            emailDeliveryService.sendTextEmail(
+                    recipient,
+                    "Mã xác nhận khôi phục mật khẩu – Thư viện HUIT",
+                    "Xin chào "
+                            + user.getFullName()
+                            + ",\n\n"
+                            + "Mã xác nhận (OTP) của bạn là: "
+                            + otp
+                            + "\n"
+                            + "Mã này có hiệu lực trong 10 phút. Vui lòng không chia sẻ mã này cho bất kỳ ai.\n\n"
+                            + "Trân trọng,\nThư viện HUIT.");
         } catch (Exception e) {
             LOGGER.error("Không thể gửi email OTP", e);
             // Không giữ OTP/resend lock khi máy chủ email chưa nhận thư. Người dùng
@@ -391,13 +401,9 @@ public class AuthService {
             return;
         }
         try {
-            SimpleMailMessage message = new SimpleMailMessage();
-            if (fromEmail != null && !fromEmail.isBlank()) {
-                message.setFrom(fromEmail);
-            }
-            message.setTo(user.getEmail());
-            message.setSubject("Mật khẩu tài khoản đã được thay đổi – Thư viện HUIT");
-            message.setText(
+            emailDeliveryService.sendTextEmail(
+                    user.getEmail(),
+                    "Mật khẩu tài khoản đã được thay đổi – Thư viện HUIT",
                     "Xin chào "
                             + user.getFullName()
                             + ",\n\n"
@@ -407,7 +413,6 @@ public class AuthService {
                             + "Tất cả phiên đăng nhập cũ đã bị khóa. Bạn cần đăng nhập lại bằng mật khẩu mới.\n\n"
                             + "Nếu bạn không thực hiện thay đổi này, vui lòng liên hệ Thư viện HUIT ngay.\n\n"
                             + "Trân trọng,\nThư viện HUIT.");
-            mailSender.send(message);
         } catch (RuntimeException exception) {
             // Password/session security must remain effective even when the optional
             // security-alert email provider is temporarily unavailable.
